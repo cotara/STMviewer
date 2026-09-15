@@ -173,10 +173,10 @@ void ResultsWidget::setData(const QVector<double> &data)
         radiusFinalY->setText("Диаметр Y: - мм");
 
     if(data.at(14) != 0 && data.at(15) != 0){
-        diametrFinalLabel->setText("Диаметр:  " +QString::number((data.at(14)/1000 + data.at(15)/1000),'f',3) + "мм");
-        centerPositionLabel->setText("Смещение: " + QString::number(data.at(16)/1000,'f',2) + ", " + QString::number(data.at(17)/1000,'f',2) + "мм");
-        m_centerViewer->setCoord(data.at(16)/1000/1000,data.at(17)/1000/1000);
-        m_centerViewer->setRad(data.at(14)/1000/1000,data.at(15)/1000/1000);
+        diametrFinalLabel->setText("Диаметр:  " +QString::number(((data.at(14)/1000 + data.at(15)/1000))/2,'f',3) + "мм");
+        centerPositionLabel->setText("Смещение: " + QString::number(data.at(16)/1000-60,'f',2) + ", " + QString::number(data.at(17)/1000-60,'f',2) + "мм");
+        m_centerViewer->setCoord(data.at(16)/1000-60,data.at(17)/1000-60);
+        m_centerViewer->setRad(data.at(14)/1000,data.at(15)/1000);
     }
     else{
         diametrFinalLabel->setText("Диаметр: - мм");

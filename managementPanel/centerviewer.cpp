@@ -42,7 +42,7 @@ void centerViewer::addCircle(QPainter *qp)
 
     qp->setPen(QPen(Qt::black, 3, Qt::SolidLine, Qt::FlatCap));
     int minDimention = qMin(widgetCenter.x(),widgetCenter.y());
-    qp->drawEllipse(widgetCenter, minDimention-3, minDimention-3);
+    qp->drawEllipse(widgetCenter, static_cast<int>(minDimention*scaling), static_cast<int>(minDimention*scaling));
     //Рисуем перекрестие
     QPoint d1(widgetCenter.x(),widgetCenter.y()+0.1*widgetCenter.y()),
            d2(widgetCenter.x(),widgetCenter.y()-0.1*widgetCenter.y()),
@@ -57,7 +57,7 @@ void centerViewer::paintPosition(QPainter *qp)
     qp->setPen(QPen(Qt::black, 1, Qt::SolidLine, Qt::FlatCap));
     QBrush brush(Qt::red,Qt::SolidPattern);
     qp->setBrush(brush);
-    double mmToPixScale = widgetCenter.y()*2.0/m_scale;
+    double mmToPixScale =qMin(widgetCenter.x(),widgetCenter.y())*2.0/m_scale*scaling;
     QPointF rot (m_angle*mmToPixScale*(yPos-xPos),-m_angle*mmToPixScale*(-xPos-yPos));
     QPointF center = static_cast<QPointF>(widgetCenter) + rot;
     //QPointF center = static_cast<QPointF>(widgetCenter) + QPointF(xPos*mmToPixScale,yPos*mmToPixScale);

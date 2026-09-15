@@ -21,6 +21,7 @@ class centerViewer : public QWidget
     double xPos=0,yPos=0;
     double xRad=0,yRad=0;
     int m_scale = 20;//Размер зоны в миллиметрах
+    double scaling=0.8;
     QPoint widgetCenter;
     const double m_angle = 0.70710678118654752440084436210485;
 };
