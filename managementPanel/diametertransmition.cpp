@@ -5,13 +5,25 @@ DiameterTransmition::DiameterTransmition(QWidget *parent): CollapsibleGroupBox(p
 
     setTitle("График диаметра");
     layout = new QVBoxLayout(this);
-    averageLayout = new QHBoxLayout();
     windowSizeLayout = new QHBoxLayout();
     reqFreqLayout = new QHBoxLayout();
     sliderLayout = new QHBoxLayout();
     radioLayout = new QHBoxLayout();
     colectLayout = new QHBoxLayout();
-    limitLayout = new QHBoxLayout();
+    pointsPerUpdateLayout = new QHBoxLayout();
+    movingAverageWindowLayout = new QHBoxLayout();
+    movingAverageLayout = new QVBoxLayout();
+
+    QGroupBox *modeGroup = new QGroupBox("Режим", this);
+    QVBoxLayout *modeLayout = new QVBoxLayout(modeGroup);
+    QGroupBox *displayGroup = new QGroupBox("Что выводить", this);
+    QHBoxLayout *displayLayout = new QHBoxLayout(displayGroup);
+    QGroupBox *medianFilterGroup = new QGroupBox("Медианный фильтр", this);
+    QHBoxLayout *medianFilterLayout = new QHBoxLayout(medianFilterGroup);
+    QGroupBox *fftGroup = new QGroupBox("FFT", this);
+    QVBoxLayout *fftLayout = new QVBoxLayout(fftGroup);
+    QGroupBox *transmissionGroup = new QGroupBox("Передача данных", this);
+    QVBoxLayout *transmissionLayout = new QVBoxLayout(transmissionGroup);
 
     gettingDiameterButton = new QPushButton("Получать радиус");
     gettingDiameterButton->setCheckable(true);
@@ -19,24 +31,19 @@ DiameterTransmition::DiameterTransmition(QWidget *parent): CollapsibleGroupBox(p
 
 
 
-    diemetersCheckBox = new QCheckBox("Выводить диаметры",this);
+    diemetersCheckBox = new QCheckBox("Радиус Raw",this);
     connect(diemetersCheckBox, &QCheckBox::checkStateChanged, this,&DiameterTransmition::diameterCheckChanged);
-    centersCheckBox= new QCheckBox("Выводить центры",this);
+    filteredRadiusCheckBox = new QCheckBox("Радиус Filt", this);
+    connect(filteredRadiusCheckBox, &QCheckBox::checkStateChanged, this, &DiameterTransmition::filteredCheckChanged);
+    centersCheckBox= new QCheckBox("Смещения",this);
     connect(centersCheckBox, &QCheckBox::checkStateChanged, this,&DiameterTransmition::offsetsCheckChanged);
-    medianFilterCheckbox = new QCheckBox("Медианный фильтр",this);
-    connect(medianFilterCheckbox, &QCheckBox::checkStateChanged, this,&DiameterTransmition::filteredCheckChanged);
+    medianFilterCheckbox = new QCheckBox("Включить фильтр",this);
 
     windowSizeSpinbox = new QSpinBox(this);
     windowSizeSpinbox->setEnabled(false);
-    averageSpinbox = new QSpinBox(this);
-    averageSpinbox->setEnabled(false);
-    limitSpinbox = new QSpinBox(this);
-    limitSpinbox->setEnabled(false);
     reqFreqSpinbox = new QSpinBox(this);
 
     windowSizeLabel = new QLabel ("Окно фильтра", this);
-    averageLabel = new QLabel ("Усреднение фильтра", this);
-    limitLabel = new QLabel ("Порог срабатывания",this);
     reqFreqLabel = new QLabel ("Периодичность запросов, раз/с", this);
 
     //Выбор режима
@@ -44,7 +51,7 @@ DiameterTransmition::DiameterTransmition(QWidget *parent): CollapsibleGroupBox(p
     collectMode = new QRadioButton("Накопительный режим",this);
     radioLayout->addWidget(continiousMode);
     radioLayout->addWidget(collectMode);
-    layout->addLayout(radioLayout);
+    modeLayout->addLayout(radioLayout);
 
     //Окно просмотра по оси Х
     xWindow = new QSlider(Qt::Horizontal,this);
@@ -57,44 +64,71 @@ DiameterTransmition::DiameterTransmition(QWidget *parent): CollapsibleGroupBox(p
     sliderLayout->addWidget(xWindowsLabel);
     sliderLayout->addWidget(xWindow);
     sliderLayout->addWidget(sliderValue);
-    layout->addLayout(sliderLayout);
+    transmissionLayout->addLayout(sliderLayout);
+
+    //Автоматический масштаб по оси Y
+    autoScaleYButton = new QPushButton("Автомасштаб Y", this);
+    autoScaleYButton->setCheckable(true);
+    autoScaleYButton->setChecked(false);
 
     //Выбор что выводить на график
-    layout->addWidget(diemetersCheckBox);
-    layout->addWidget(centersCheckBox);
-    layout->addWidget(medianFilterCheckbox);
+    displayLayout->addWidget(diemetersCheckBox);
+    displayLayout->addWidget(filteredRadiusCheckBox);
+    displayLayout->addWidget(centersCheckBox);
 
     //Настройки медианного фильтра
     windowSizeLayout->addWidget(windowSizeLabel);
     windowSizeLayout->addWidget(windowSizeSpinbox);
-    layout->addLayout(windowSizeLayout);
-    averageLayout->addWidget(averageLabel);
-    averageLayout->addWidget(averageSpinbox);
-    layout->addLayout(averageLayout);
-    limitLayout->addWidget(limitLabel);
-    limitLayout->addWidget(limitSpinbox);
-    layout->addLayout(limitLayout);
+    medianFilterLayout->addWidget(medianFilterCheckbox);
+    medianFilterLayout->addLayout(windowSizeLayout);
 
-    windowSizeSpinbox->setRange(3,10000);
+    //Настройки скользящего среднего
+    movingAverageGroup = new QGroupBox("Скользящее среднее", this);
+    movingAverageCheckBox = new QCheckBox("Включить фильтр", movingAverageGroup);
+    movingAverageWindowSpinbox = new QSpinBox(movingAverageGroup);
+    movingAverageWindowSpinbox->setEnabled(false);
+    movingAverageWindowSpinbox->setRange(1, 10000);
+    movingAverageWindowSpinbox->setValue(100);
+    movingAverageWindowSpinbox->setSuffix(" точек");
+    movingAverageWindowLayout->addWidget(new QLabel("Окно", movingAverageGroup));
+    movingAverageWindowLayout->addWidget(movingAverageWindowSpinbox);
+    movingAverageWindowLayout->insertWidget(0, movingAverageCheckBox);
+    movingAverageLayout->addLayout(movingAverageWindowLayout);
+    movingAverageGroup->setLayout(movingAverageLayout);
+
+    windowSizeSpinbox->setRange(3,9999);
     windowSizeSpinbox->setValue(101);
-    averageSpinbox->setRange(0,10000);
-    averageSpinbox->setValue(100);
-    limitSpinbox->setRange(10,1000);
-    limitSpinbox->setValue(100);
+    windowSizeSpinbox->setSingleStep(2);
     reqFreqSpinbox->setRange(1,50);
     reqFreqSpinbox->setValue(5);
 
     //Частота опроса
     reqFreqLayout->addWidget(reqFreqLabel);
     reqFreqLayout->addWidget(reqFreqSpinbox);
-    layout->addLayout(reqFreqLayout);
+    transmissionLayout->addLayout(reqFreqLayout);
 
     //Накопительный режим
     collectLabel = new QLabel("Собрано точек",this);
     collectCountLabel = new QLabel("-",this);
     colectLayout->addWidget(collectLabel);
     colectLayout->addWidget(collectCountLabel);
-    layout->addLayout(colectLayout);
+    modeLayout->addLayout(colectLayout);
+
+    //Количество точек, добавляемых на график за одно обновление
+    decreasePointsButton = new QPushButton("-", this);
+    increasePointsButton = new QPushButton("+", this);
+    pointsPerUpdateValueLabel = new QLabel("50", this);
+    decreasePointsButton->setFixedWidth(30);
+    increasePointsButton->setFixedWidth(30);
+    pointsPerUpdateLayout->addWidget(new QLabel("Точек за обновление", this));
+    pointsPerUpdateLayout->addWidget(decreasePointsButton);
+    pointsPerUpdateLayout->addWidget(pointsPerUpdateValueLabel);
+    pointsPerUpdateLayout->addWidget(increasePointsButton);
+    transmissionLayout->addLayout(pointsPerUpdateLayout);
+
+    bufferFillValueLabel = new QLabel("0", this);
+    pointsPerUpdateLayout->addWidget(new QLabel("В буфере", this));
+    pointsPerUpdateLayout->addWidget(bufferFillValueLabel);
 
     //ФУРЬЕ
     furieLimitLayout = new QHBoxLayout();
@@ -104,34 +138,43 @@ DiameterTransmition::DiameterTransmition(QWidget *parent): CollapsibleGroupBox(p
     furieLimitLabel = new QLabel("Амплитуда среза, Дб", this);
     furieLimitLayout->addWidget(furieLimitLabel);
     furieLimitLayout->addWidget(furieLimitSpinbox);
-    layout->addLayout(furieLimitLayout);
-    layout->addWidget(furieCheckbox);
+    fftLayout->addWidget(furieCheckbox);
+    fftLayout->addLayout(furieLimitLayout);
     connect(furieCheckbox, &QCheckBox::checkStateChanged, this,&DiameterTransmition::furieCheckChanged);
 
     //КНОПКА
-    layout->addWidget(gettingDiameterButton);
+    QHBoxLayout *buttonsLayout = new QHBoxLayout();
+    buttonsLayout->addWidget(gettingDiameterButton);
+    buttonsLayout->addWidget(autoScaleYButton);
+    transmissionLayout->addLayout(buttonsLayout);
 
     //Вывод диаметров
     r1Label = new QLabel("R1: ",this);
     r2Label = new QLabel("R2: ",this);
     r1ValueLabel = new QLabel(this);
     r2ValueLabel = new QLabel(this);
-    r1HLayout = new QHBoxLayout();
-    r2HLayout = new QHBoxLayout();
-    r1HLayout->addWidget(r1Label);
-    r1HLayout->addWidget(r1ValueLabel);
-    r2HLayout->addWidget(r2Label);
-    r2HLayout->addWidget(r2ValueLabel);
-    layout->addLayout(r1HLayout);
-    layout->addLayout(r2HLayout);
+    QHBoxLayout *radiusValuesLayout = new QHBoxLayout();
+    radiusValuesLayout->addWidget(r1Label);
+    radiusValuesLayout->addWidget(r1ValueLabel);
+    radiusValuesLayout->addWidget(r2Label);
+    radiusValuesLayout->addWidget(r2ValueLabel);
+    transmissionLayout->addLayout(radiusValuesLayout);
     r1ValueLabel->setObjectName("BigLabel");
     r2ValueLabel->setObjectName("BigLabel");
+
+    layout->addWidget(modeGroup);
+    layout->addWidget(displayGroup);
+    layout->addWidget(medianFilterGroup);
+    layout->addWidget(movingAverageGroup);
+    layout->addWidget(fftGroup);
+    layout->addWidget(transmissionGroup);
 
 
 
     /********************************КОННЕКТЫ*********************************************************/
     connect(gettingDiameterButton,&QPushButton::clicked,this,[=](bool checked){
-        if(medianFilterCheckbox->isChecked() || diemetersCheckBox->isChecked() || centersCheckBox->isChecked()){
+        if(diemetersCheckBox->isChecked() || filteredRadiusCheckBox->isChecked()
+                || centersCheckBox->isChecked() || furieCheckbox->isChecked()){
             emit getDiameterChanged(checked);
             continiousMode->setEnabled(!checked);
             collectMode->setEnabled(!checked);
@@ -144,12 +187,28 @@ DiameterTransmition::DiameterTransmition(QWidget *parent): CollapsibleGroupBox(p
     connect(reqFreqSpinbox, QOverload<int>::of(&QSpinBox::valueChanged),this,[=](int i){ emit reqFreqValueChanged(i); });
 
     connect(xWindow, &QSlider::valueChanged,this,[=](int value) {sliderValue->setNum(value); emit xWindowChanged(value);});
-    connect(medianFilterCheckbox, &QCheckBox::checkStateChanged,averageSpinbox,&QSpinBox::setEnabled);
+    connect(autoScaleYButton, &QPushButton::toggled, this, &DiameterTransmition::autoScaleYChanged);
+    connect(decreasePointsButton, &QPushButton::clicked, this, [this]{
+        const int count = qMax(1, pointsPerUpdateValueLabel->text().toInt() - 1);
+        pointsPerUpdateValueLabel->setNum(count);
+        emit pointsPerUpdateChanged(count);
+    });
+    connect(increasePointsButton, &QPushButton::clicked, this, [this]{
+        const int count = pointsPerUpdateValueLabel->text().toInt() + 1;
+        pointsPerUpdateValueLabel->setNum(count);
+        emit pointsPerUpdateChanged(count);
+    });
     connect(medianFilterCheckbox, &QCheckBox::checkStateChanged,windowSizeSpinbox,&QSpinBox::setEnabled);
-    connect(medianFilterCheckbox, &QCheckBox::checkStateChanged,limitSpinbox,&QSpinBox::setEnabled);
-    connect(averageSpinbox, QOverload<int>::of(&QSpinBox::valueChanged),this,[=](int i){   emit averageChanged(i);});
-    connect(limitSpinbox, QOverload<int>::of(&QSpinBox::valueChanged),this,[=](int i){   emit limitChanged(i);});
-    connect(windowSizeSpinbox, QOverload<int>::of(&QSpinBox::valueChanged),this,[=](int i){  emit windowSizeChanged(i);});
+    connect(medianFilterCheckbox, &QCheckBox::toggled, this, &DiameterTransmition::medianFilterEnabledChanged);
+    connect(windowSizeSpinbox, QOverload<int>::of(&QSpinBox::valueChanged),this,[=](int value){
+        if((value % 2) == 0)
+            windowSizeSpinbox->setValue(value + 1);
+        else
+            emit windowSizeChanged(value);
+    });
+    connect(movingAverageCheckBox, &QCheckBox::toggled, movingAverageWindowSpinbox, &QSpinBox::setEnabled);
+    connect(movingAverageCheckBox, &QCheckBox::toggled, this, &DiameterTransmition::movingAverageEnabledChanged);
+    connect(movingAverageWindowSpinbox, QOverload<int>::of(&QSpinBox::valueChanged), this, &DiameterTransmition::movingAverageWindowChanged);
     connect(furieLimitSpinbox, QOverload<int>::of(&QSpinBox::valueChanged),this,[=](int i){  emit furieLimitChanged(i);});
 
     connect(continiousMode, &QRadioButton::clicked,this,[=](bool checked){

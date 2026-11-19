@@ -34,6 +34,7 @@ SOURCES += \
     firfilter.cpp \
     main.cpp \
     mainwindow.cpp \
+    movingaveragefilter.cpp \
     qcustomplot/qcustomplot.cpp \
     savelog.cpp \
     shotviewer.cpp \
@@ -46,6 +47,7 @@ HEADERS += \
     fftw3.h \
     firfilter.h \
     mainwindow.h \
+    movingaveragefilter.h \
     qcustomplot/qcustomplot.h \
     savelog.h \
     shotviewer.h \

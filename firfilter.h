@@ -20,9 +20,9 @@ public:
     QVector<double> shadowFind(QVector<unsigned int> dots);
     QVector<double> diameterFind(QVector<double> shadowsCh1,QVector<double> shadowsCh2);
     void updateSettings(QVector<double>& s);
-    QVector <double> medianFilterX(QVector<double> data, int window, int average, int limit);
+    QVector<double> medianFilterX(const QVector<double> &data, int window);
     double median_filter_x(double datum, int window);
-    QVector <double> medianFilterY(QVector<double> data, int window, int average, int limit);
+    QVector<double> medianFilterY(const QVector<double> &data, int window);
     double median_filter_y(double datum, int window);
     void setResolution(double resolution);
 private:

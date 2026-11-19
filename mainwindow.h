@@ -17,6 +17,7 @@
 #include "QGroupBox"
 #include "shotviewer.h"
 #include "firfilter.h"
+#include "movingaveragefilter.h"
 #include "diameterviewer.h"
 #include "shadowSettings\settingsshadowsfinddialog.h"
 #include "managementPanel\managementwidget.h"
@@ -73,7 +74,18 @@ class QSerialPort;
 class QTimer;
 class Transp;
 class StatusBar;
+enum class ExchangeState {
+    Stopped,        // COM-порт закрыт, опрос выключен
 
+    WaitIsOnline,   // Отправили запрос на онлайн
+    Onlined,        // Ответ - онлайн
+
+    WaitStatus,     // Отправили REQUEST_STATUS. Ждем статус
+    Statused,       // Пришел ответ на статус
+
+    WaitPoints,     // Отправили REQUEST_POINTS(N). ждем точки
+    Pointsed        // Пришли точки
+};
 namespace Ui {
 class MainWindow;
 }
@@ -148,7 +160,6 @@ private:
     int countAvaibleDots=0,countWaitingDots=0;           //Размер рабиения (100 по умолчанию), количество доступных точек в плате, количество ожидаемых точек от платы
     int signalSize = 10800;
     int countRecievedDots=0, channelsOrder=10;                    //Количество полученных точек, последовательность каналов, отправляемая в плату
-    int notYetFlag=0;                                                       //Флаг, означающий, что не все каналы запрошеы и получены (если отмечено более одного канала, а кнопку получить жмем 1 раз)
     QVector<double> shadowsCh1,shadowsCh2,shadowsCh1Plis,shadowsCh2Plis;
     QVector<double> diameter, diameterPlis;
     QVector<double> finalDiamCenters{0,0,0,0};
@@ -184,10 +195,14 @@ private:
     void clearDiameterVectors();
     QVector<double> xDiameter,yr1,yr2,yc1,yc2,ym1,ym2,yf1,yf2;//То, что выводится на график
     QVector<double> xFurie,ySpectr1,ySpectr2,yFurieFiltered1,yFurieFiltered2;//Фурье
-    QVector<double> shadowsFromMCU,r1FromMCU,r2FromMCU,c1FromMCU,c2FromMCU,m1FromMCU,m2FromMCU;//То, что приходит с MCU
+    QVector<double> shadowsFromMCU,r1FromMCU,r2FromMCU,c1FromMCU,c2FromMCU,filteredR1FromMCU,filteredR2FromMCU;//То, что приходит с MCU
     int filled = 0,lastIndex=0;
-    int m_windowSize,m_average,m_limit, m_furieLimit = 20;
+    int m_windowSize, m_furieLimit = 20;
     bool diameterMode=false;
+    bool m_medianFilterEnabled=false;
+    bool m_movingAverageEnabled=false;
+    MovingAverageFilter m_movingAverageR1;
+    MovingAverageFilter m_movingAverageR2;
 
    const QVector<double> ldm20Params = {5320,5320,207400,207400,73400,73400};
    const QVector<double> ldm50Params = {3750,3750,283500,283500,56400,56400};
@@ -196,7 +211,9 @@ private:
    QVector<int> shiftFactor={0,0};
    QVector<double> ldmGeomParams = ldm20Params;
    char errorCh1=0, errorCh2=0;
-   bool wordLen=false;
+   bool wordLen=false, shotHasInvalidSize=false;
+
+   ExchangeState comSt = ExchangeState::Stopped;
 
 };
 

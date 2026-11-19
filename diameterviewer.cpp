@@ -33,45 +33,60 @@ DiameterViewer::DiameterViewer(QWidget *parent)
     spectrePlot->legend->setSelectedFont(legendFont);
     spectrePlot->legend->setSelectableParts(QCPLegend::spItems); // legend box shall not be selectable, only legend items
 
+    connect(diameterPlot, SIGNAL(mousePress(QMouseEvent*)), this, SLOT(mousePress1(QMouseEvent*)));
     connect(diameterPlot, SIGNAL(mouseWheel(QWheelEvent*)), this, SLOT(mouseWheel1()));
+    connect(spectrePlot, SIGNAL(mousePress(QMouseEvent*)), this, SLOT(mousePress2(QMouseEvent*)));
     connect(spectrePlot, SIGNAL(mouseWheel(QWheelEvent*)), this, SLOT(mouseWheel2()));
+    connect(diameterPlot, SIGNAL(mouseDoubleClick(QMouseEvent*)), this, SLOT(graphDoubleClicked1()));
+    connect(spectrePlot, SIGNAL(mouseDoubleClick(QMouseEvent*)), this, SLOT(graphDoubleClicked2()));
+
+    m_plotTimer = new QTimer(this);
+    m_plotTimer->setTimerType(Qt::PreciseTimer);
+    m_plotTimer->setInterval(1000 / PlotFrequencyHz);
+    connect(m_plotTimer, &QTimer::timeout, this, &DiameterViewer::flushPendingData);
+    m_plotTimer->start();
 
     QPen m_pen;
-    m_pen.setWidth(2);
     r1 = diameterPlot->addGraph();
     r2 = diameterPlot->addGraph();
     c1 = diameterPlot->addGraph();
     c2 = diameterPlot->addGraph();
-    m1 = diameterPlot->addGraph();
-    m2 = diameterPlot->addGraph();
+    filteredR1Graph = diameterPlot->addGraph();
+    filteredR2Graph = diameterPlot->addGraph();
     f1 = diameterPlot->addGraph();
     f2 = diameterPlot->addGraph();
     spec1 = spectrePlot->addGraph();
     spec2 = spectrePlot->addGraph();
-    r1->setName("Диаметр по оси Х");
-    r2->setName("Диаметр по оси Y");
+    diameterPlot->setPlottingHint(QCP::phFastPolylines, true);
+    spectrePlot->setPlottingHint(QCP::phFastPolylines, true);
+    for(QCPGraph *graph : {r1, r2, c1, c2, filteredR1Graph, filteredR2Graph, f1, f2, spec1, spec2})
+        graph->setAntialiased(false);
+    r1->setName("Радиус Raw R1");
+    r2->setName("Радиус Raw R2");
     c1->setName("Отклонение от центра по оси Х");
     c2->setName("Отклонение от центра по оси Y");
-    m1->setName("Фильтрованный диаметр по оси X");
-    m2->setName("Фильтрованный диаметр по оси Y");
-    f1->setName("Фурье диаметр по оси X");
-    f2->setName("Фурье диаметр по оси Y");
-    spec1->setName("Спектр диаметра Х");
-    spec2->setName("Спектр диаметра Y");
+    filteredR1Graph->setName("Радиус Filt R1");
+    filteredR2Graph->setName("Радиус Filt R2");
+    f1->setName("FFT R1");
+    f2->setName("FFT R2");
+    spec1->setName("Спектр R1");
+    spec2->setName("Спектр R2");
+    m_pen.setWidth(1);
     m_pen.setColor("#ff5c5c");
     r1->setPen(m_pen);
     m_pen.setColor("#ad0000");
     r2->setPen(m_pen);
 
+    m_pen.setWidth(2);
     m_pen.setColor("#fffd61");
     c1->setPen(m_pen);
     m_pen.setColor("#c7c500");
     c2->setPen(m_pen);
 
     m_pen.setColor("#6bff61");
-    m1->setPen(m_pen);
+    filteredR1Graph->setPen(m_pen);
     m_pen.setColor("#0bb300");
-    m2->setPen(m_pen);
+    filteredR2Graph->setPen(m_pen);
 
     m_pen.setColor("#66aeff");
     f1->setPen(m_pen);
@@ -84,82 +99,151 @@ DiameterViewer::DiameterViewer(QWidget *parent)
     spec2->setPen(m_pen);
 }
 
-void DiameterViewer::addDataToGraph(const QVector<double>& d1, const QVector<double>& d2,const QVector<double>& c1, const QVector<double>& c2,const QVector<double>& m1, const QVector<double>& m2){
-    int size = d1.size();//Размер данных, которые надо добавить на график
-    for(int i = 0;i<size; i++){
-        xDiameter.append(lastIndex++);
+void DiameterViewer::addDataToGraph(const QVector<double>& r1Data, const QVector<double>& r2Data,const QVector<double>& c1Data, const QVector<double>& c2Data,const QVector<double>& filteredR1Data, const QVector<double>& filteredR2Data){
+    const int size = r1Data.size();
+    if(size == 0 || r2Data.size() != size || c1Data.size() != size || c2Data.size() != size || filteredR1Data.size() != size || filteredR2Data.size() != size)
+        return;
+
+    m_sampleBuffer.reserve(m_sampleBuffer.size() + size);
+    for(int i = 0; i < size; ++i){
+        m_sampleBuffer.append({r1Data.at(i), r2Data.at(i), c1Data.at(i), c2Data.at(i), filteredR1Data.at(i), filteredR2Data.at(i)});
     }
-    yr1.append(d1);
-    yr2.append(d2);
-    yc1.append(c1);
-    yc2.append(c2);
-    ym1.append(m1);
-    ym2.append(m2);
+    emit bufferFillChanged(static_cast<int>(m_sampleBuffer.size() - m_bufferReadIndex));
+}
 
-    //Фурье
-    xFurie.clear();
-    ySpectr1.clear();
-    ySpectr2.clear();
-    yFurieFiltered1.clear();
-    yFurieFiltered2.clear();
-    yf1.clear();
-    yf2.clear();
-    furie(&yc1,&ySpectr1,&yFurieFiltered1,m_furieLimit);
-    furie(&yc2,&ySpectr2,&yFurieFiltered2,m_furieLimit);
-
-    double freqX = 0;
-    double delta = 926.0/yr1.size(); //926 - частота генерации диаметров
-
-    for (int i=0;i <ySpectr1.size();i++){
-        freqX+=delta;
-        xFurie.append(freqX);
+void DiameterViewer::flushPendingData(){
+    int bufferedPoints = static_cast<int>(m_sampleBuffer.size() - m_bufferReadIndex);
+    if(!m_playbackStarted){
+        if(bufferedPoints < TargetBufferedSamples)
+            return;
+        m_playbackStarted = true;
     }
 
-    yf1.append(yFurieFiltered1);
-    yf2.append(yFurieFiltered2);
+    if(bufferedPoints <= 0){
+        return;
+    }
 
+    const int pointsToDisplay = qMin(m_pointsPerUpdate, bufferedPoints);
+    QVector<double> newX, newR1, newR2, newC1, newC2, newFilteredR1, newFilteredR2;
+    newX.reserve(pointsToDisplay);
+    newR1.reserve(pointsToDisplay);
+    newR2.reserve(pointsToDisplay);
+    newC1.reserve(pointsToDisplay);
+    newC2.reserve(pointsToDisplay);
+    newFilteredR1.reserve(pointsToDisplay);
+    newFilteredR2.reserve(pointsToDisplay);
 
+    for(int i = 0; i < pointsToDisplay; ++i){
+        const DiameterSample &sample = m_sampleBuffer.at(m_bufferReadIndex++);
+        const double x = lastIndex++;
+        xDiameter.append(x);
+        yr1.append(sample.r1);
+        yr2.append(sample.r2);
+        yc1.append(sample.c1);
+        yc2.append(sample.c2);
+        yFilteredR1.append(sample.filteredR1);
+        yFilteredR2.append(sample.filteredR2);
+        newX.append(x);
+        newR1.append(sample.r1);
+        newR2.append(sample.r2);
+        newC1.append(sample.c1);
+        newC2.append(sample.c2);
+        newFilteredR1.append(sample.filteredR1);
+        newFilteredR2.append(sample.filteredR2);
+    }
 
-    filled+=size;
+    r1->addData(newX, newR1, true);
+    r2->addData(newX, newR2, true);
+    c1->addData(newX, newC1, true);
+    c2->addData(newX, newC2, true);
+    filteredR1Graph->addData(newX, newFilteredR1, true);
+    filteredR2Graph->addData(newX, newFilteredR2, true);
+
+    if(m_bufferReadIndex >= 4096 && m_bufferReadIndex * 2 >= m_sampleBuffer.size()){
+        m_sampleBuffer.remove(0, m_bufferReadIndex);
+        m_bufferReadIndex = 0;
+    }
+
+    filled += pointsToDisplay;
+    emit bufferFillChanged(static_cast<int>(m_sampleBuffer.size() - m_bufferReadIndex));
     if(!m_diamPlotMode)
         realTimeDiameter();
     else
         collectDiameter();
+
+    if(!xDiameter.isEmpty()){
+        const double firstVisibleKey = xDiameter.first();
+        r1->data()->removeBefore(firstVisibleKey);
+        r2->data()->removeBefore(firstVisibleKey);
+        c1->data()->removeBefore(firstVisibleKey);
+        c2->data()->removeBefore(firstVisibleKey);
+        filteredR1Graph->data()->removeBefore(firstVisibleKey);
+        filteredR2Graph->data()->removeBefore(firstVisibleKey);
+    }
+
+    if(m_furieEnPlot){
+        xFurie.clear();
+        ySpectr1.clear();
+        ySpectr2.clear();
+        yFurieFiltered1.clear();
+        yFurieFiltered2.clear();
+        yf1.clear();
+        yf2.clear();
+        furie(&yr1,&ySpectr1,&yFurieFiltered1,m_furieLimit);
+        furie(&yr2,&ySpectr2,&yFurieFiltered2,m_furieLimit);
+
+        double freqX = 0;
+        const double delta = 926.0/yr1.size(); //926 - частота генерации диаметров
+        for (int i=0;i <ySpectr1.size();i++){
+            freqX+=delta;
+            xFurie.append(freqX);
+        }
+
+        yf1.append(yFurieFiltered1);
+        yf2.append(yFurieFiltered2);
+    }
+
     plotDiameter();
 }
 
 void DiameterViewer::clearGraphs(){
     lastIndex=0;
+    filled=0;
+    m_sampleBuffer.clear();
+    m_bufferReadIndex=0;
+    m_playbackStarted=false;
+    m_diameterYRangeInitialized=false;
+    m_spectreYRangeInitialized=false;
     clearDiameterVectors();
+    for(QCPGraph *graph : {r1, r2, c1, c2, filteredR1Graph, filteredR2Graph, f1, f2, spec1, spec2})
+        graph->data()->clear();
+    emit bufferFillChanged(0);
 }
 
-void DiameterViewer::autoScale()
+void DiameterViewer::setAutoScaleY(bool enabled)
 {
-    diameterPlot->yAxis->rescale();
-    diameterPlot->yAxis->setRangeLower(diameterPlot->yAxis->range().lower-10);
-    diameterPlot->yAxis->setRangeUpper(diameterPlot->yAxis->range().upper+10);
-    diameterPlot->replot();
+    m_autoScaleY = enabled;
+    if(!enabled)
+        return;
 
-    spectrePlot->yAxis->rescale();
-    spectrePlot->xAxis->rescale();
-    spectrePlot->yAxis->setRangeLower(spectrePlot->yAxis->range().lower-5);
-    spectrePlot->yAxis->setRangeUpper(spectrePlot->yAxis->range().upper+10);
+    diameterPlot->yAxis->rescale(true);
+    spectrePlot->yAxis->rescale(true);
+    diameterPlot->replot();
     spectrePlot->replot();
 }
 
 void DiameterViewer::plotDiameter()
 {
-    r1->setData(xDiameter,yr1);
-    r2->setData(xDiameter,yr2);
-    c1->setData(xDiameter,yc1);
-    c2->setData(xDiameter,yc2);
-    m1->setData(xDiameter,ym1);
-    m2->setData(xDiameter,ym2);
-    f1->setData(xDiameter,yf1);
-    f2->setData(xDiameter,yf2);
-    spec1->setData(xFurie,ySpectr1);
-    spec2->setData(xFurie,ySpectr2);
-
+    if(m_furieEnPlot){
+        f1->setData(xDiameter,yf1);
+        f2->setData(xDiameter,yf2);
+        spec1->setData(xFurie,ySpectr1);
+        spec2->setData(xFurie,ySpectr2);
+    }
+    else{
+        f1->data()->clear();
+        f2->data()->clear();
+    }
     if(m_diamEnPlot){
         r1->setVisible(true);
         r2->setVisible(true);
@@ -178,12 +262,12 @@ void DiameterViewer::plotDiameter()
         c2->setVisible(false);
     }
     if(m_filteredEnPlot){
-        m1->setVisible(true);
-        m2->setVisible(true);
+        filteredR1Graph->setVisible(true);
+        filteredR2Graph->setVisible(true);
     }
     else{
-        m1->setVisible(false);
-        m2->setVisible(false);
+        filteredR1Graph->setVisible(false);
+        filteredR2Graph->setVisible(false);
     }
 
     if(m_furieEnPlot){
@@ -199,14 +283,24 @@ void DiameterViewer::plotDiameter()
         spec2->setVisible(false);
     }
 
-    diameterPlot->xAxis->rescale();
-    diameterPlot->yAxis->rescale(true);
-    if(!m_diamPlotMode){
-        diameterPlot->xAxis->setRange(diameterPlot->xAxis->range().upper, m_window, Qt::AlignRight);
+    if(!xDiameter.isEmpty()){
+        if(!m_diamPlotMode)
+            diameterPlot->xAxis->setRange(xDiameter.last(), m_window, Qt::AlignRight);
+        else
+            diameterPlot->xAxis->setRange(xDiameter.first(), xDiameter.last());
     }
-    diameterPlot->replot();
+    if(m_autoScaleY || !m_diameterYRangeInitialized){
+        diameterPlot->yAxis->rescale(true);
+        m_diameterYRangeInitialized = true;
+    }
+    if(m_furieEnPlot && (m_autoScaleY || !m_spectreYRangeInitialized)){
+        spectrePlot->yAxis->rescale(true);
+        m_spectreYRangeInitialized = true;
+    }
+    diameterPlot->replot(QCustomPlot::rpQueuedReplot);
 
-    spectrePlot->replot();
+    if(m_furieEnPlot)
+        spectrePlot->replot(QCustomPlot::rpQueuedReplot);
 }
 
 void DiameterViewer::realTimeDiameter(){
@@ -218,10 +312,12 @@ void DiameterViewer::realTimeDiameter(){
             yr2.remove(0,overload);
             yc1.remove(0,overload);
             yc2.remove(0,overload);
-            ym1.remove(0,overload);
-            ym2.remove(0,overload);
-            yf1.remove(0,overload);
-            yf2.remove(0,overload);
+            yFilteredR1.remove(0,overload);
+            yFilteredR2.remove(0,overload);
+            if(yf1.size() >= overload)
+                yf1.remove(0,overload);
+            if(yf2.size() >= overload)
+                yf2.remove(0,overload);
             filled-=overload;
         }
         else{//Иначе, режем все
@@ -281,8 +377,8 @@ void DiameterViewer::clearDiameterVectors(){
     yr2.clear();
     yc1.clear();
     yc2.clear();
-    ym1.clear();
-    ym2.clear();
+    yFilteredR1.clear();
+    yFilteredR2.clear();
     yf1.clear();
     yf2.clear();
     ySpectr1.clear();
@@ -315,4 +411,32 @@ void DiameterViewer::mouseWheel2(){
 
     else
         spectrePlot->axisRect()->setRangeZoom(Qt::Horizontal|Qt::Vertical);
+}
+
+void DiameterViewer::mousePress1(QMouseEvent *){
+    if(diameterPlot->xAxis->selectedParts().testFlag(QCPAxis::spAxis))
+        diameterPlot->axisRect()->setRangeDrag(Qt::Horizontal);
+    else if(diameterPlot->yAxis->selectedParts().testFlag(QCPAxis::spAxis))
+        diameterPlot->axisRect()->setRangeDrag(Qt::Vertical);
+    else
+        diameterPlot->axisRect()->setRangeDrag(Qt::Horizontal|Qt::Vertical);
+}
+
+void DiameterViewer::mousePress2(QMouseEvent *){
+    if(spectrePlot->xAxis->selectedParts().testFlag(QCPAxis::spAxis))
+        spectrePlot->axisRect()->setRangeDrag(Qt::Horizontal);
+    else if(spectrePlot->yAxis->selectedParts().testFlag(QCPAxis::spAxis))
+        spectrePlot->axisRect()->setRangeDrag(Qt::Vertical);
+    else
+        spectrePlot->axisRect()->setRangeDrag(Qt::Horizontal|Qt::Vertical);
+}
+
+void DiameterViewer::graphDoubleClicked1(){
+    spectrePlot->setVisible(spectrePlot->isHidden());
+    diameterPlot->show();
+}
+
+void DiameterViewer::graphDoubleClicked2(){
+    diameterPlot->setVisible(diameterPlot->isHidden());
+    spectrePlot->show();
 }

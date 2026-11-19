@@ -25,6 +25,7 @@ MainWindow::MainWindow(QWidget *parent) :
 
     m_timer = new QTimer(this);
     m_timer->setInterval(100);
+    m_timer->setSingleShot(true);
     connect(m_timer, &QTimer::timeout, this, &MainWindow::handlerTimer);
 
     //Логгирование
@@ -59,8 +60,9 @@ MainWindow::MainWindow(QWidget *parent) :
     m_ManagementWidget->setMinimumWidth(300);
 
     m_windowSize = m_ManagementWidget->m_DiameterTransmition->windowSizeSpinbox->value();   //Окно медианного фильтра
-    m_average  = m_ManagementWidget->m_DiameterTransmition->averageSpinbox->value();        //Усреднение медианного фильтра
-    m_limit=m_ManagementWidget->m_DiameterTransmition->limitSpinbox->value();               //Лимит срабатывания медианного фильтра
+    const int movingAverageWindow = m_ManagementWidget->m_DiameterTransmition->movingAverageWindowSpinbox->value();
+    m_movingAverageR1.setWindowSize(movingAverageWindow);
+    m_movingAverageR2.setWindowSize(movingAverageWindow);
 
 
     //Таблица
@@ -158,23 +160,45 @@ MainWindow::MainWindow(QWidget *parent) :
     //Коннекты от графика диаметра
     connect(m_ManagementWidget->m_DiameterTransmition,&DiameterTransmition::getDiameterChanged,this,[=](int state){
         if(state){
-            m_timer->setInterval(1000/m_ManagementWidget->m_DiameterTransmition->reqFreqSpinbox->value());
+            //m_timer->setInterval(1000/m_ManagementWidget->m_DiameterTransmition->reqFreqSpinbox->value());
+            //m_timer->setSingleShot(false);
             //m_timer->setInterval(1000);
             filled =0;
             d_viewer->clearGraphs();
         }
-        else{
-            m_timer->setInterval(100);
-        }
     });
     connect(m_ManagementWidget->m_DiameterTransmition,&DiameterTransmition::xWindowChanged, this,[=](int value){ d_viewer->setWindow(value); });
     connect(m_ManagementWidget->m_DiameterTransmition,&DiameterTransmition::diameterModeChanged,this, [=](bool mode){ d_viewer->setDiamPlotMode(mode);});   //Изменен режим запроса диаметров
-    connect(m_ManagementWidget->m_DiameterTransmition,&DiameterTransmition::windowSizeChanged, this,[=](int value){ m_windowSize = value;});   //Окно фильтра изменилось
-    connect(m_ManagementWidget->m_DiameterTransmition,&DiameterTransmition::averageChanged, this,[=](int value){ m_average = value; });   //Усреднение изменилось
+    connect(m_ManagementWidget->m_DiameterTransmition,&DiameterTransmition::windowSizeChanged, this,[=](int value){
+        m_windowSize = value;
+        m_movingAverageR1.reset();
+        m_movingAverageR2.reset();
+    });
     connect(m_ManagementWidget->m_DiameterTransmition,&DiameterTransmition::furieLimitChanged, this,[=](int value){ m_furieLimit = value; });
     connect(m_ManagementWidget->m_DiameterTransmition,&DiameterTransmition::diameterCheckChanged, this,[=](int value){ d_viewer->setDiamEnPlot(value); });
     connect(m_ManagementWidget->m_DiameterTransmition,&DiameterTransmition::offsetsCheckChanged, this,[=](int value){ d_viewer->setOffsetsEnPlot(value); });
     connect(m_ManagementWidget->m_DiameterTransmition,&DiameterTransmition::filteredCheckChanged, this,[=](int value){ d_viewer->setFilteredEnPlot(value); });
+    connect(m_ManagementWidget->m_DiameterTransmition, &DiameterTransmition::medianFilterEnabledChanged, this, [=](bool enabled){
+        m_medianFilterEnabled = enabled;
+        m_movingAverageR1.reset();
+        m_movingAverageR2.reset();
+    });
+    connect(m_ManagementWidget->m_DiameterTransmition, &DiameterTransmition::movingAverageEnabledChanged, this, [=](bool enabled){
+        m_movingAverageEnabled = enabled;
+        m_movingAverageR1.reset();
+        m_movingAverageR2.reset();
+    });
+    connect(m_ManagementWidget->m_DiameterTransmition, &DiameterTransmition::movingAverageWindowChanged, this, [=](int windowSize){
+        m_movingAverageR1.setWindowSize(windowSize);
+        m_movingAverageR2.setWindowSize(windowSize);
+    });
+    connect(m_ManagementWidget->m_DiameterTransmition, &DiameterTransmition::autoScaleYChanged,
+            d_viewer, &DiameterViewer::setAutoScaleY);
+    connect(m_ManagementWidget->m_DiameterTransmition, &DiameterTransmition::pointsPerUpdateChanged,
+            d_viewer, &DiameterViewer::setPointsPerUpdate);
+    connect(d_viewer, &DiameterViewer::bufferFillChanged,
+            m_ManagementWidget->m_DiameterTransmition->bufferFillValueLabel,
+            QOverload<int>::of(&QLabel::setNum));
     connect(m_ManagementWidget->m_DiameterTransmition,&DiameterTransmition::furieCheckChanged, this,[=](int value){ d_viewer->setFurieEnPlot(value); });
 
     //Тулбар
@@ -214,7 +238,6 @@ MainWindow::MainWindow(QWidget *parent) :
        }
     });
 
-    connect(ui->AutoRange,&QAction::triggered,d_viewer,&DiameterViewer::autoScale);
     connect(ui->AutoRange,&QAction::triggered,viewer, &ShotViewer::autoScale);
     connect(ui->ShowRightPanel,&QAction::toggled,[=](bool i){if(i) m_ManagementWidget->show(); else m_ManagementWidget->hide();});
 
@@ -331,7 +354,7 @@ void MainWindow::toDeveloperMode()
 
 //Нажата кнопка "ПОДКЛЮЧИТЬСЯ"
 void MainWindow::on_connect_triggered()
-{ 
+{
     toDeveloperMode();
 
     //Настраиваем компорт
@@ -357,8 +380,8 @@ void MainWindow::on_connect_triggered()
         //Включаем интерфейс
         m_ManagementWidget->setEnabled(true);
 
-        //Запрашиваем модель
-        sendByteToMK(REQUEST_MODEL,0,"\nSEND REQUEST_MODEL: ");
+        //Запрашиваем онлайн
+        sendByteToMK(ASK_MCU,0,"\nSEND ASK_MCU: ");
     }
     else{
          statusBar->setMessageBar("Невозможно подключиться COM-порту");
@@ -367,6 +390,7 @@ void MainWindow::on_connect_triggered()
 
 //Нажата кнопка "ОТКЛЮЧИТЬСЯ"
 void MainWindow::on_disconnect_triggered(){
+    m_timer->stop();
     if(serial->isOpen()){
         serial->close();
         statusBar->setMessageBar("Отключено от " + settings_ptr->getName());
@@ -380,17 +404,16 @@ void MainWindow::on_disconnect_triggered(){
     ui->settings->setEnabled(true);
     ui->disconnect->setEnabled(false);
 
-    m_timer->stop();
     m_online=false;
 
     statusBar->setStatus(m_online);
     countRecievedDots=0;
     countAvaibleDots=0;
-    notYetFlag=0;
     statusBar->setDownloadBarValue(0);
     statusBar->setDataReady(countAvaibleDots);
-
-    //Вырубаем автополучение на всякий  
+    shotCountRecieved++;
+    shotHasInvalidSize=false;
+    //Вырубаем автополучение на всякий
     m_ManagementWidget->m_TransmitionSettings->setGetButton(false);
     //Вырубаем интерфейс
     m_ManagementWidget->setEnabled(false);
@@ -462,12 +485,11 @@ int MainWindow::countCheckedCH(){
 //Нажата кнопка "ПОЛУЧИТЬ СИГНАЛ"
 void MainWindow::getButtonClicked(bool checked){
     if(checked){
-        notYetFlag = countCheckedCH();                              //На старте передачи запоминаем сколько надо ждать каналов
         m_ManagementWidget->m_TransmitionSettings->setChEn(false);
     }
     else {
-        if(notYetFlag==0)//Если передача всех каналов пачки завершена
-            m_ManagementWidget->m_TransmitionSettings->setChEn(true);
+        m_ManagementWidget->m_TransmitionSettings->setChEn(true);
+
     }
 }
 
@@ -475,31 +497,8 @@ void MainWindow::getButtonClicked(bool checked){
 // Обработчик таймаута отправки запросов
 void MainWindow::handlerTimer() {
     statusBar->setInfo(m_transp->getQueueCount());
-    QByteArray data;
-    if (m_online) {
-        if(notYetFlag){    //Хотим получать сигнал
-            statusBar->setMessageBar("");
-            if(countAvaibleDots){
-                countWaitingDots = countAvaibleDots;                          //Запоминаем, сколько точек всего придет в одном канале                                                                           //заправшиваем новую пачку
-                sendByteToMK(REQUEST_POINTS,countAvaibleDots, "REQUEST_POINTS: ");                                  //Отправляем запрос на точки
-                notYetFlag--;
-            }
-            else
-                statusBar->setMessageBar("ОШИБКА!, Данные не готовы для получения!");
-        }
-        else if(m_ManagementWidget->m_DiameterTransmition->isButtonChecked()){       //Если хотим запрашивать диаметр
-            sendByteToMK(REQUEST_DIAMETER,0,"\nSEND REQUEST_DIAMETER: ");
-        }
-        else
-            sendByteToMK(REQUEST_STATUS,0,"\nSEND REQUEST_STATUS: ");
-
-
-    }
-    else {
-        if (serial->isOpen())
-            sendByteToMK(ASK_MCU,0,"SEND ASK_MCU: ");
-    }
-    m_timer->stop();
+    if(m_online)
+    sendByteToMK(REQUEST_STATUS,0,"\nSEND REQUEST_STATUS: ");
 }
 
 //Обработка входящих пакетов
@@ -521,14 +520,15 @@ void MainWindow::handlerTranspAnswerReceive(QByteArray &bytes) {
         if (value == OK) {
             m_online = true;
             m_console->putData(" :RECIEVED ANSWER_MCU\n");
+            sendByteToMK(REQUEST_MODEL,0,"\nSEND REQUEST_STATUS: ");
         }
         else{
             m_online = false;
             statusBar->setMessageBar("Error: Wrong ASK_MCU ansver message!");
             m_console->putData("Error: Wrong ASK_MCU ansver message!\n");
+            sendByteToMK(ASK_MCU,0,"\nSEND ASK_MCU: ");
         }
         statusBar->setStatus(m_online);
-        m_timer->start();
         break;
 
     case REQUEST_MODEL:
@@ -582,12 +582,23 @@ void MainWindow::handlerTranspAnswerReceive(QByteArray &bytes) {
         viewer->rescaleX(0,signalSize);
         ShadowSettings->updateSettingsStructSlot(ldmGeomParams);
         ShadowSettings->filLabels(ldmGeomParams);
-        m_timer->start();
+        sendByteToMK(REQUEST_STATUS,0,"\nSEND REQUEST_STATUS: ");
         break;
     case REQUEST_STATUS:                                                                //Пришло количество точек
+        qDebug() << "STATUS answer: value" << value << "shot" << shotCountRecieved<< "channel mask" << channelsOrder;
         m_console->putData(" :RECIEVED ANSWER_STATUS\n");
-
-        if (value != NO_DATA_READY) {
+        countAvaibleDots=0;
+        if (value == NO_DATA_READY)
+        {
+            m_console->putData("Warning: Status has no data ready\n");
+            m_timer->start();
+        }
+        else if (value == FAIL)
+        {
+            m_console->putData("Warning: Status has 0 data\n");
+            m_timer->start();
+        }
+        else {
             countAvaibleDots=value;
 
             //Забираем 16 байт метаданных
@@ -699,21 +710,22 @@ void MainWindow::handlerTranspAnswerReceive(QByteArray &bytes) {
             shadowsCh1Plis.clear();
             shadowsCh2Plis.clear();
 
-            if(m_ManagementWidget->m_TransmitionSettings->getStatusGetButton())                 //Если нажата кнопка
-                notYetFlag = countCheckedCH();                                                  //Запрашиваем шот
-        }
-        else {
-            countAvaibleDots = 0;
-            m_console->putData("Warning: MCU has no data\n");
+            if(m_ManagementWidget->m_TransmitionSettings->getStatusGetButton() ){                 //Если нажата кнопка
+                sendByteToMK(REQUEST_POINTS,countAvaibleDots,"\nSEND REQUEST_POINTS: ");         //Запрашиваем шот
+                countWaitingDots=countAvaibleDots;
+            }
+            else if(m_ManagementWidget->m_DiameterTransmition->isButtonChecked())
+                sendByteToMK(REQUEST_DIAMETER,0,"\nSEND REQUEST_DIAMETER: ");
+            else
+                m_timer->start();                                                                //Заправшиваем статус
         }
         statusBar->setDataReady(countAvaibleDots);
-        m_timer->start();                                                              //Если получили статус, то можно запрашивать еще
+        qDebug() << "STATUS handled: shot" << shotCountRecieved << "available" << countAvaibleDots;
         break;
-
 
       //Получили много экстремумов, по которым рассчитываем диаметры
      case REQUEST_DIAMETER:
-        if(value!=0){
+        if(value!=0 && value!=NO_DATA_READY){
             m_console->putData(" :RECIEVED ANSWER_DIAMETER\n");
 
             r1FromMCU.clear();
@@ -721,60 +733,99 @@ void MainWindow::handlerTranspAnswerReceive(QByteArray &bytes) {
             c1FromMCU.clear();
             c2FromMCU.clear();
             shadowsFromMCU.clear();
+
             for(int i=0; i<bytes.size();i+=2){
                 int num = static_cast<unsigned char>(bytes.at(i)) + static_cast<unsigned char>(bytes.at(i+1))*256;
                 shadowsFromMCU.append(num);//Front1,Spad1,Front2,Spad2
             }
 
+            // for(int i = 0;i<shadowsFromMCU.size();i+=4){
+            //     QVector<double> tempDiameters = filter->diameterFind(QVector<double>{shadowsFromMCU.at(i),shadowsFromMCU.at(i+1)},QVector<double>{shadowsFromMCU.at(i+2),shadowsFromMCU.at(i+3)});
+            //     r1FromMCU.append(tempDiameters.at(0));
+            //     r2FromMCU.append(tempDiameters.at(1));
+            //     c1FromMCU.append(tempDiameters.at(2));
+            //     c2FromMCU.append(tempDiameters.at(3));
+            // }
             for(int i = 0;i<shadowsFromMCU.size();i+=4){
-                QVector<double> tempDiameters = filter->diameterFind(QVector<double>{shadowsFromMCU.at(i),shadowsFromMCU.at(i+1)},QVector<double>{shadowsFromMCU.at(i+2),shadowsFromMCU.at(i+3)});
-                r1FromMCU.append(tempDiameters.at(0));
-                r2FromMCU.append(tempDiameters.at(1));
-                c1FromMCU.append(tempDiameters.at(2));
-                c2FromMCU.append(tempDiameters.at(3));
-
+                r1FromMCU.append(shadowsFromMCU.at(i));
+                r2FromMCU.append(shadowsFromMCU.at(i+1));
+                c1FromMCU.append(shadowsFromMCU.at(i+2));
+                c2FromMCU.append(shadowsFromMCU.at(i+3));
             }
-            m1FromMCU = filter->medianFilterX(r1FromMCU,m_windowSize,m_average,m_limit);
-            m2FromMCU = filter->medianFilterY(r2FromMCU,m_windowSize,m_average,m_limit);
-            d_viewer->addDataToGraph(r1FromMCU,r2FromMCU,c1FromMCU,c2FromMCU,m1FromMCU,m2FromMCU);
-            m_ManagementWidget->m_DiameterTransmition->r1ValueLabel->setNum(m1FromMCU.last());
-            m_ManagementWidget->m_DiameterTransmition->r2ValueLabel->setNum(m2FromMCU.last());
+
+            filteredR1FromMCU = r1FromMCU;
+            filteredR2FromMCU = r2FromMCU;
+            if(m_medianFilterEnabled){
+                filteredR1FromMCU = filter->medianFilterX(filteredR1FromMCU, m_windowSize);
+                filteredR2FromMCU = filter->medianFilterY(filteredR2FromMCU, m_windowSize);
+            }
+            if(m_movingAverageEnabled){
+                filteredR1FromMCU = m_movingAverageR1.process(filteredR1FromMCU);
+                filteredR2FromMCU = m_movingAverageR2.process(filteredR2FromMCU);
+            }
+            d_viewer->addDataToGraph(r1FromMCU,r2FromMCU,c1FromMCU,c2FromMCU,filteredR1FromMCU,filteredR2FromMCU);
+            m_ManagementWidget->m_DiameterTransmition->r1ValueLabel->setNum(filteredR1FromMCU.last());
+            m_ManagementWidget->m_DiameterTransmition->r2ValueLabel->setNum(filteredR2FromMCU.last());
         }
-        m_timer->start();//Продолжаем запрос статуса
+        if(m_ManagementWidget->m_DiameterTransmition->isButtonChecked())
+            sendByteToMK(REQUEST_DIAMETER,0,"\nSEND REQUEST_DIAMETER: ");//Продолжаем запрос статуса
+        else
+            m_timer->start();
         break;
 
     case REQUEST_POINTS:
         if ((value==CH1)|| (value==CH2) || (value==CH3) || (value==CH4)){                                                //Если пришли точки по одному из каналов, то обрабатываем
             countRecievedDots=bytes.size();                                           //Считаем, сколько уже пришло
             if(wordLen) countRecievedDots/=2;
+            int diff = abs(countWaitingDots - countRecievedDots);
+            qDebug() << "POINTS answer: shot" << shotCountRecieved << "channel mask" << value << "received" << countRecievedDots << "expected" << countWaitingDots;
+            //Проверяем повторяющийся канал
+            if(shots.at(qCountTrailingZeroBits(value)).contains(shotCountRecieved)){
+                qDebug() << "Existing channel in shot:" << shotCountRecieved << "channel mask:" << value;
+                shotCountRecieved++;
+                shotHasInvalidSize=false;
+            }
+            //проверяем неверную длину
+            if(diff>5){                                    //Приняли канал целиком
+                shotHasInvalidSize=true;
+                m_console->putData("Warning: invalid size signal\n");
+            }
+            shots[qCountTrailingZeroBits(value)].insert(shotCountRecieved,bytes);                          //Добавили пришедший канал в мап с текущим индексом
+            m_console->putData(" :RECIEVED ANSWER_POINTS CH" + QString::number(value).toUtf8() );
 
-            if(countRecievedDots>=countWaitingDots){                                    //Приняли канал целиком
-                //Кладем принятый шот в соответствующий мап
-                if(shots.at(qCountTrailingZeroBits(value)).contains(shotCountRecieved)){                       //Если текущий принятый канал уже содержит такой номер шота, переходим к следующей пачке
-                    shotCountRecieved++;
-                    qDebug() << "Attantion! Dublicate CH" + QString::number(value);
-                }
-                shots[qCountTrailingZeroBits(value)].insert(shotCountRecieved,bytes);                          //Добавили пришедший канал в мап с текущим индексом
-                m_console->putData(" :RECIEVED ANSWER_POINTS CH" + QString::number(value).toUtf8() );
+            //проверяем, что приняли все отмеченные каналы
+            int receivedMask = 0;
+            for (int i = 0; i < 4; ++i) {
+                if (shots.at(i).contains(shotCountRecieved))
+                    receivedMask |= (1 << i);
+            }
+            if (channelsOrder != 0 &&  (receivedMask & channelsOrder) == channelsOrder) {
+                //Если приняли все заправшиваемые каналы                                                  //Все точки всех отмеченных каналов приняты
 
-                if (notYetFlag==0){                                                     //Если приняли все заправшиваемые каналы                                                  //Все точки всех отмеченных каналов приняты
-                    m_console->putData("\n");
+                if (!shotHasInvalidSize){
                     m_ManagementWidget->m_HistorySettings->addShot(shotCountRecieved);
-                    shotCountRecieved++;                                                //Увеличиваем счетчик пачек
+                    qDebug() << "POINTS publish shot:" << shotCountRecieved;
+                    m_console->putData("\n");
                 }
-                m_timer->start();                                                       //Стартуем таймер опроса статуса
+                shotCountRecieved++;                                                //Увеличиваем счетчик пачек
+                shotHasInvalidSize=false;
             }
         }
         else if(value == NO_DATA_READY){                              //Точки по какой-то причин не готовы. Это может случиться только если точки были запрошены вручную, игнорируя статус данных
-            QMessageBox::critical(nullptr,"Ошибка!","Данные не готовы для получения!");
+            statusBar->setDataReady(0);
+            statusBar->setMessageBar("Данные не готовы для получения. Ожидание готовности...");
             m_console->putData("Warning: MCU has no data\n");
-            m_ManagementWidget->m_TransmitionSettings->setGetButton(true);
+            //m_ManagementWidget->m_TransmitionSettings->setGetButton(true);
         }
         else{
+            statusBar->setDataReady(0);
             statusBar->setMessageBar("Error: Wrong REQUEST_POINTS ansver message!");
-            m_console->putData("Warning: MCU has no data\n");
-            m_ManagementWidget->m_TransmitionSettings->setGetButton(true);
+            m_console->putData("Warning: MCU send unknown mesage\n");
+            //m_ManagementWidget->m_TransmitionSettings->setGetButton(true);
+
         }
+        countAvaibleDots = 0;
+        m_timer->start();
         break;
    }
 }
@@ -786,6 +837,7 @@ void MainWindow::selectShot(){
         int shift;
         QVector<unsigned short> chWord;
         int shotNum = m_ManagementWidget->m_HistorySettings->curShot();
+        qDebug() << "DISPLAY shot:" << shotNum << "next acquisition shot:" << shotCountRecieved;
         viewer->clearGraphs(ShotViewer::AllCH);
         //Первый канал
         for(int i=0;i<shots.size();i++){
@@ -836,12 +888,14 @@ void MainWindow::on_clearButton(){
     }
     viewer->clearGraphs(ShotViewer::AllCH);
     viewer->replotGraphs(ShotViewer::AllCH);
+    shotHasInvalidSize=false;
 }
 
 //Обработка ошибок SLIP
 void MainWindow::handlerTranspError() {
     m_console->putData("\n Transporting Error \n");
-    emit on_disconnect_triggered();                         //Отключаемся   
+    sendByteToMK(ASK_MCU,0,"\nSEND ASK_MCU: ");
+    //emit on_disconnect_triggered();                         //Отключаемся
 }
 
 //Слот на сигнал от m_transp, что произошла повторная отправка
@@ -952,6 +1006,12 @@ void MainWindow::loadHistory()
             n++;
         }
         shots.append(ch);
+    }
+
+    shotCountRecieved = 0;
+    for(const auto &channel : shots){
+        if(!channel.isEmpty())
+            shotCountRecieved = qMax(shotCountRecieved, channel.lastKey() + 1);
     }
 
     for(int i = 0; i<shots.at(0).size();i++)

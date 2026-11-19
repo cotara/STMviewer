@@ -371,47 +371,23 @@ void firFilter::updateSettings(QVector<double> &s)
 }
 
 //Медианный фильтр
-QVector<double> firFilter::medianFilterX(QVector<double> data, int window, int average, int limit){
+QVector<double> firFilter::medianFilterX(const QVector<double> &data, int window){
    QVector<double> result;
-   double cifra;
+   result.reserve(data.size());
 
-    for(int i=0;i<data.size();i++){
-        cifra = median_filter_x(data.at(i),window);
-        if(window!=0){
-            double Alpha= 1/((double)average*10);
-            double fx =fabs(cifra - old_Yx3);
-            if(fx <limit)
-                old_Yx3 = old_Yx3*(1 - Alpha)+Alpha*cifra;
-            else
-                old_Yx3 = cifra;
-        }
-        else
-            old_Yx3 = cifra;
+   for(double value : data)
+       result.append(median_filter_x(value, window));
 
-        result.append(old_Yx3);
-    }
     return result;
 }
-QVector<double> firFilter::medianFilterY(QVector<double> data, int window, int average, int limit){
+QVector<double> firFilter::medianFilterY(const QVector<double> &data, int window){
     QVector<double> result;
-    double cifra;
+    result.reserve(data.size());
 
-     for(int i=0;i<data.size();i++){
-         cifra = median_filter_y(data.at(i),window);
-         if(window!=0){
-             double Alpha= 1/((double)average*10);
-             double fy =fabs(cifra - old_Yy3);
-             if(fy <limit)
-                 old_Yy3 = old_Yy3*(1 - Alpha)+Alpha*cifra;
-             else
-                 old_Yy3 = cifra;
-         }
-         else
-             old_Yy3 = cifra;
+    for(double value : data)
+        result.append(median_filter_y(value, window));
 
-         result.append(old_Yy3);
-     }
-     return result;
+    return result;
 }
 
 double firFilter::median_filter_x(double datum, int window){
