@@ -100,6 +100,7 @@ public:
 
 private slots:
     void toDeveloperMode();
+    void startMainExchange();
     void on_settings_triggered();
     void on_connect_triggered();
     void on_disconnect_triggered();

@@ -308,15 +308,21 @@ void MainWindow::on_settings_triggered(){
 //Переключение в девелопер мод
 void MainWindow::toDeveloperMode()
 {
-    //Создаем компорт и настраиваем из полей в форме
-    serial->setPortName(settings_ptr->getName());
-    serial->setBaudRate(settings_ptr->getBoudeRate());
-    serial->setDataBits(settings_ptr->getDataBits());
-    serial->setParity(settings_ptr->getParity());
-    serial->setStopBits(settings_ptr->getStopBits());
-
-    //Открываем и собираем пакет
-    if (serial->open(QIODevice::WriteOnly)){
+    if (!ui->connect->isEnabled())
+        return;
+    m_timer->stop();
+    // Отдельный порт: ответ Modbus не должен попадать в декодер SLIP.
+    auto *port = new QSerialPort(this);
+    port->setPortName(settings_ptr->getName());
+    port->setBaudRate(settings_ptr->getBoudeRate());
+    port->setDataBits(settings_ptr->getDataBits());
+    port->setParity(settings_ptr->getParity());
+    port->setStopBits(settings_ptr->getStopBits());
+    if (!port->open(QIODevice::ReadWrite)) {
+        QMessageBox::critical(this, "Ошибка!", port->errorString());
+        port->deleteLater();
+        return;
+    }
         QByteArray command;
         command.append(char(settings_ptr->getSlaveAdd()));//Адрес
         command.append(char(0x06));//Функция
@@ -340,23 +346,61 @@ void MainWindow::toDeveloperMode()
         command.append(char(crc&0xFF));
         command.append(char((crc>>8)&0xFF));//CRC
 
-        serial->write(command);           //Засылаем пакет
-        //waitingD->waitingStart(3000);       //Запускаем анимацию
 
-        if (serial->waitForBytesWritten(1000)) {}//блокирующая отправка с таймаутом 1 сек
-        else
-            QMessageBox::critical(this, "Ошибка!","Отправка команды завершилась неудачей!",QMessageBox::Ok);
-        serial->close();
-    }
-    else
-        QMessageBox::critical(this, "Ошибка!","Невозможно открыть указанный COM-порт!",QMessageBox::Ok);
+    ui->connect->setEnabled(false);
+    ui->settings->setEnabled(false);
+    auto *retryTimer = new QTimer(port);
+    retryTimer->setInterval(1000);
+    port->setProperty("reply", QByteArray());
+    port->setProperty("retries", 0);
+    connect(port, &QSerialPort::readyRead, this, [this, port, retryTimer, command]() {
+        QByteArray reply = port->property("reply").toByteArray() + port->readAll();
+        // Modbus 0x06 подтверждает запись точным эхом запроса, включая CRC.
+        if (reply.contains(command)) {
+            retryTimer->stop();
+            port->close();
+            port->deleteLater();
+            startMainExchange();
+            return;
+        }
+        // Сохраняем хвост для ответа, пришедшего несколькими порциями.
+        port->setProperty("reply", reply.right(command.size() - 1));
+    });
+    connect(retryTimer, &QTimer::timeout, this, [this, port, retryTimer, command]() {
+        int retries = port->property("retries").toInt();
+        if (retries >= 10) {
+            retryTimer->stop();
+            port->close();
+            port->deleteLater();
+            ui->connect->setEnabled(true);
+            ui->settings->setEnabled(true);
+            statusBar->setMessageBar("Нет подтверждения перехода в режим разработчика");
+            QMessageBox::warning(this, "Ошибка!", "Нет ответа после 10 повторных отправок.");
+            return;
+        }
+        port->setProperty("retries", retries + 1);
+        statusBar->setMessageBar(QString("Ожидание режима разработчика: повтор %1/10").arg(retries + 1));
+        port->write(command);
+    });
+    statusBar->setMessageBar("Переход в режим разработчика: ожидание ответа...");
+    port->write(command);
+    retryTimer->start();
 }
 
 //Нажата кнопка "ПОДКЛЮЧИТЬСЯ"
 void MainWindow::on_connect_triggered()
 {
-    toDeveloperMode();
+    if (QMessageBox::question(this, "Подключение",
+                              "Перевести прибор в режим разработчика?",
+                              QMessageBox::Yes | QMessageBox::No,
+                              QMessageBox::Yes) == QMessageBox::Yes)
+        toDeveloperMode();
+    else
+        startMainExchange();
+}
 
+void MainWindow::startMainExchange()
+{
     //Настраиваем компорт
     serial->setPortName(settings_ptr->getName());
     serial->setBaudRate(460800);                    //Жестко вбиваем основную скорость обмена девелопер мода.
@@ -384,6 +428,8 @@ void MainWindow::on_connect_triggered()
         sendByteToMK(ASK_MCU,0,"\nSEND ASK_MCU: ");
     }
     else{
+         ui->connect->setEnabled(true);
+         ui->settings->setEnabled(true);
          statusBar->setMessageBar("Невозможно подключиться COM-порту");
     }
 }
@@ -488,8 +534,10 @@ void MainWindow::getButtonClicked(bool checked){
         m_ManagementWidget->m_TransmitionSettings->setChEn(false);
     }
     else {
+        m_transp->clearQueue();
         m_ManagementWidget->m_TransmitionSettings->setChEn(true);
-
+        if (m_online)
+            m_timer->start();
     }
 }
 

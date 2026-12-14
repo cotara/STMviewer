@@ -55,6 +55,9 @@ int Transp::getQueueCount(){
 }
 
 void Transp::clearQueue(){
+    timeout->stop();
+    repeatCount = 0;
+    waitACK = 0;
     sendQueue.clear();
 }
 
